@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>Moonlit Survivors Prototype</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <main class="game-shell">
+    <canvas id="game" aria-label="Moonlit Survivors Prototype"></canvas>
+
+    <section class="hud" aria-label="status">
+      <div class="row">
+        <strong id="timer">00:00</strong>
+        <span id="level">Lv 1</span>
+        <span id="kills">Kills 0</span>
+      </div>
+      <div class="bars">
+        <div class="bar hp"><i id="hpBar"></i></div>
+        <div class="bar xp"><i id="xpBar"></i></div>
+      </div>
+    </section>
+
+    <button id="pauseBtn" class="icon-button" type="button" aria-label="pause">II</button>
+    <button id="restartBtn" class="restart" type="button">重新開始</button>
+
+    <div id="stick" class="stick" aria-hidden="true"><i></i></div>
+    <div id="toast" class="toast">拖曳左下角移動，角色會自動攻擊</div>
+
+    <section id="levelUp" class="modal hidden" aria-label="level up">
+      <div class="panel">
+        <h1>升級</h1>
+        <button type="button" data-upgrade="fireRate">攻擊速度 +18%</button>
+        <button type="button" data-upgrade="damage">傷害 +25%</button>
+        <button type="button" data-upgrade="speed">移動速度 +12%</button>
+      </div>
+    </section>
+  </main>
+  <script src="./game.js"></script>
+</body>
+</html>

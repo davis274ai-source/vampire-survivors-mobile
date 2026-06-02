@@ -1,0 +1,43 @@
+{
+  "name": "moonlit-medieval-arena",
+  "mapMode": "scene_mode",
+  "mapKind": "survivors_like",
+  "visualModel": "layered_raster",
+  "runtimeObjectModel": "scene_hooks",
+  "collisionModel": "coarse_shapes",
+  "engineTarget": "raw_canvas",
+  "artStyle": "retro_pixel",
+  "assets": {
+    "base": "assets/medieval-arena-base.png",
+    "player": "assets/player-knight.png"
+  },
+  "world": {
+    "width": 3000,
+    "height": 3000,
+    "baseImageWidth": 1254,
+    "baseImageHeight": 1254,
+    "repeatBackground": true
+  },
+  "camera": {
+    "mode": "follow_player",
+    "minZoom": 0.86,
+    "maxZoom": 1.12
+  },
+  "walkBounds": [
+    { "type": "rect", "x": 0, "y": 0, "w": 3000, "h": 3000 }
+  ],
+  "blockers": [
+    { "type": "circle", "x": 385, "y": 475, "r": 84, "note": "ruin cluster visual blocker" },
+    { "type": "circle", "x": 2540, "y": 2400, "r": 72, "note": "ruin cluster visual blocker" },
+    { "type": "circle", "x": 2650, "y": 465, "r": 64, "note": "pillar cluster visual blocker" }
+  ],
+  "playerSpawn": { "x": 1881, "y": 1881 },
+  "enemySpawnRings": [
+    { "name": "near", "minRadius": 620, "maxRadius": 760 },
+    { "name": "far", "minRadius": 820, "maxRadius": 1060 }
+  ],
+  "pickupRules": {
+    "xpGemLifetimeSeconds": 35,
+    "magnetRadius": 120
+  }
+}
