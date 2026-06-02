@@ -9,7 +9,14 @@
   "artStyle": "retro_pixel",
   "assets": {
     "base": "assets/medieval-arena-base.png",
-    "player": "assets/player-knight.png"
+    "player": "assets/player-knight.png",
+    "playerWalk": "assets/sprites/processed/player-walk/sheet-transparent.png",
+    "projectiles": "assets/sprites/processed/projectiles/sheet-transparent.png",
+    "enemies": {
+      "imp": "assets/sprites/processed/demon-imp-walk/sheet-transparent.png",
+      "brute": "assets/sprites/processed/demon-brute-walk/sheet-transparent.png",
+      "armored": "assets/sprites/processed/demon-armored-walk/sheet-transparent.png"
+    }
   },
   "world": {
     "width": 3000,
@@ -36,6 +43,23 @@
     { "name": "near", "minRadius": 620, "maxRadius": 760 },
     { "name": "far", "minRadius": 820, "maxRadius": 1060 }
   ],
+  "enemyTypes": [
+    { "id": "imp", "role": "fast", "unlockAtSeconds": 0, "baseSpeed": 132, "baseHp": 22 },
+    { "id": "brute", "role": "medium", "unlockAtSeconds": 35, "baseSpeed": 88, "baseHp": 58 },
+    { "id": "armored", "role": "slow_tank", "unlockAtSeconds": 85, "baseSpeed": 58, "baseHp": 105 }
+  ],
+  "projectileTypes": [
+    { "id": "fire", "label": "fireball", "behavior": "default" },
+    { "id": "holy", "label": "holy bolt", "behavior": "pierce" },
+    { "id": "ice", "label": "ice shard", "behavior": "slow" },
+    { "id": "shadow", "label": "shadow sickle", "behavior": "multi_pierce" }
+  ],
+  "waveRules": {
+    "spawnIntervalStartsAtSeconds": 0.5,
+    "spawnIntervalMinimumSeconds": 0.12,
+    "densityIncreasesOverTime": true,
+    "lateEnemyHpScaling": true
+  },
   "pickupRules": {
     "xpGemLifetimeSeconds": 35,
     "magnetRadius": 120

@@ -11,10 +11,106 @@ const stick = document.getElementById("stick");
 const stickKnob = stick.querySelector("i");
 const toast = document.getElementById("toast");
 const levelUp = document.getElementById("levelUp");
+const upgradeOptions = document.getElementById("upgradeOptions");
+
+const SPRITE_DIR = "./assets/sprites/processed";
 
 const assets = {
   map: loadImage("./assets/medieval-arena-base.png"),
-  player: loadImage("./assets/player-knight.png")
+  playerWalk: loadImage(`${SPRITE_DIR}/player-walk/sheet-transparent.png`),
+  projectiles: loadImage(`${SPRITE_DIR}/projectiles/sheet-transparent.png`),
+  enemies: {
+    imp: loadImage(`${SPRITE_DIR}/demon-imp-walk/sheet-transparent.png`),
+    brute: loadImage(`${SPRITE_DIR}/demon-brute-walk/sheet-transparent.png`),
+    armored: loadImage(`${SPRITE_DIR}/demon-armored-walk/sheet-transparent.png`)
+  }
+};
+
+const enemyTypes = {
+  imp: {
+    name: "Imp",
+    r: 18,
+    hp: 22,
+    speed: 132,
+    touchDamage: 13,
+    xp: 1,
+    drawSize: 48,
+    unlockAt: 0,
+    weight: 1.0
+  },
+  brute: {
+    name: "Horned Brute",
+    r: 26,
+    hp: 58,
+    speed: 88,
+    touchDamage: 22,
+    xp: 3,
+    drawSize: 66,
+    unlockAt: 35,
+    weight: 0.48
+  },
+  armored: {
+    name: "Armored Demon",
+    r: 30,
+    hp: 105,
+    speed: 58,
+    touchDamage: 34,
+    xp: 5,
+    drawSize: 72,
+    unlockAt: 85,
+    weight: 0.25
+  }
+};
+
+const projectileTypes = {
+  fire: {
+    label: "火球",
+    spriteCol: 0,
+    speed: 620,
+    damage: 20,
+    cooldown: 0.74,
+    radius: 11,
+    life: 1.15,
+    color: "#ff8a2b",
+    pierce: 0,
+    slow: 0
+  },
+  holy: {
+    label: "聖光箭",
+    spriteCol: 1,
+    speed: 760,
+    damage: 16,
+    cooldown: 0.92,
+    radius: 10,
+    life: 1.0,
+    color: "#ffe38a",
+    pierce: 1,
+    slow: 0
+  },
+  ice: {
+    label: "冰晶",
+    spriteCol: 2,
+    speed: 560,
+    damage: 14,
+    cooldown: 1.05,
+    radius: 11,
+    life: 1.2,
+    color: "#8fe6ff",
+    pierce: 0,
+    slow: 0.42
+  },
+  shadow: {
+    label: "暗影鐮刃",
+    spriteCol: 3,
+    speed: 500,
+    damage: 24,
+    cooldown: 1.35,
+    radius: 14,
+    life: 1.35,
+    color: "#b86cff",
+    pierce: 2,
+    slow: 0
+  }
 };
 
 const state = {
@@ -40,9 +136,17 @@ const state = {
     level: 1,
     xp: 0,
     nextXp: 8,
-    damage: 18,
-    fireRate: 0.72,
-    shotCooldown: 0
+    damageMult: 1,
+    cooldownMult: 1,
+    direction: 0,
+    walkFrame: 0,
+    walkClock: 0,
+    weapons: {
+      fire: { enabled: true, cooldown: 0 },
+      holy: { enabled: false, cooldown: 0 },
+      ice: { enabled: false, cooldown: 0 },
+      shadow: { enabled: false, cooldown: 0 }
+    }
   },
   enemies: [],
   bolts: [],
@@ -54,10 +158,21 @@ const state = {
 function loadImage(src) {
   const img = new Image();
   img.src = src;
-  img.onload = () => {
-    if (assets.map.complete && assets.player.complete) state.ready = true;
-  };
+  img.onload = checkReady;
+  img.onerror = checkReady;
   return img;
+}
+
+function checkReady() {
+  const all = [
+    assets.map,
+    assets.playerWalk,
+    assets.projectiles,
+    assets.enemies.imp,
+    assets.enemies.brute,
+    assets.enemies.armored
+  ];
+  state.ready = all.every((img) => img.complete && img.naturalWidth > 0);
 }
 
 function resize() {
@@ -91,12 +206,21 @@ function reset() {
     level: 1,
     xp: 0,
     nextXp: 8,
-    damage: 18,
-    fireRate: 0.72,
-    shotCooldown: 0
+    damageMult: 1,
+    cooldownMult: 1,
+    direction: 0,
+    walkFrame: 0,
+    walkClock: 0
   });
+  state.player.weapons = {
+    fire: { enabled: true, cooldown: 0 },
+    holy: { enabled: false, cooldown: 0 },
+    ice: { enabled: false, cooldown: 0 },
+    shadow: { enabled: false, cooldown: 0 }
+  };
   levelUp.classList.add("hidden");
   restartBtn.style.display = "none";
+  pauseBtn.textContent = "II";
   toast.textContent = "拖曳左下角移動，角色會自動攻擊";
   toast.style.opacity = "1";
   setTimeout(() => (toast.style.opacity = "0"), 3200);
@@ -110,13 +234,10 @@ pauseBtn.addEventListener("click", () => {
 
 restartBtn.addEventListener("click", reset);
 
-levelUp.addEventListener("click", (event) => {
+upgradeOptions.addEventListener("click", (event) => {
   const button = event.target.closest("button[data-upgrade]");
   if (!button) return;
-  const p = state.player;
-  if (button.dataset.upgrade === "fireRate") p.fireRate *= 0.82;
-  if (button.dataset.upgrade === "damage") p.damage *= 1.25;
-  if (button.dataset.upgrade === "speed") p.speed *= 1.12;
+  applyUpgrade(button.dataset.upgrade);
   state.levelChoice = false;
   levelUp.classList.add("hidden");
 });
@@ -165,17 +286,13 @@ function clearStick() {
 
 bindStick();
 
+const keys = new Set();
 window.addEventListener("keydown", (event) => {
-  const keyMap = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1], a: [-1, 0], d: [1, 0], w: [0, -1], s: [0, 1] };
-  if (!keyMap[event.key]) return;
-  state.input.x += keyMap[event.key][0];
-  state.input.y += keyMap[event.key][1];
+  if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "a", "d", "w", "s"].includes(event.key)) {
+    keys.add(event.key);
+  }
 });
-
-window.addEventListener("keyup", () => {
-  state.input.x = 0;
-  state.input.y = 0;
-});
+window.addEventListener("keyup", (event) => keys.delete(event.key));
 
 function loop(now) {
   const dt = Math.min(0.033, (now - state.last) / 1000);
@@ -190,73 +307,26 @@ requestAnimationFrame(loop);
 function update(dt) {
   const p = state.player;
   state.time += dt;
-  const len = Math.hypot(state.input.x, state.input.y) || 1;
-  const ix = state.input.x / len;
-  const iy = state.input.y / len;
-  const mag = Math.min(1, Math.hypot(state.input.x, state.input.y));
+  updateKeyboardInput();
+  const inputLen = Math.hypot(state.input.x, state.input.y);
+  const mag = Math.min(1, inputLen);
+  const ix = inputLen > 0 ? state.input.x / inputLen : 0;
+  const iy = inputLen > 0 ? state.input.y / inputLen : 0;
   p.x = clamp(p.x + ix * p.speed * mag * dt, 80, 2920);
   p.y = clamp(p.y + iy * p.speed * mag * dt, 80, 2920);
+  updateFacingAndWalk(p, ix, iy, mag, dt);
 
   state.spawnTimer -= dt;
   if (state.spawnTimer <= 0) {
-    spawnEnemy();
-    const pressure = Math.min(0.82, state.time / 260);
-    state.spawnTimer = 0.42 - pressure * 0.28;
+    spawnEnemyWavelet();
+    state.spawnTimer = spawnInterval();
   }
 
-  p.shotCooldown -= dt;
-  if (p.shotCooldown <= 0) {
-    shootNearest();
-    p.shotCooldown = p.fireRate;
-  }
-
-  for (const enemy of state.enemies) {
-    const dx = p.x - enemy.x;
-    const dy = p.y - enemy.y;
-    const dist = Math.hypot(dx, dy) || 1;
-    enemy.x += (dx / dist) * enemy.speed * dt;
-    enemy.y += (dy / dist) * enemy.speed * dt;
-    if (dist < p.r + enemy.r) {
-      p.hp -= enemy.touchDamage * dt;
-      enemy.x -= (dx / dist) * 48 * dt;
-      enemy.y -= (dy / dist) * 48 * dt;
-    }
-  }
-
-  for (const bolt of state.bolts) {
-    bolt.x += bolt.vx * dt;
-    bolt.y += bolt.vy * dt;
-    bolt.life -= dt;
-    for (const enemy of state.enemies) {
-      if (enemy.dead || Math.hypot(enemy.x - bolt.x, enemy.y - bolt.y) > enemy.r + bolt.r) continue;
-      enemy.hp -= bolt.damage;
-      bolt.life = 0;
-      spark(enemy.x, enemy.y, "#ffd27a");
-      if (enemy.hp <= 0) killEnemy(enemy);
-      break;
-    }
-  }
-
-  for (const gem of state.gems) {
-    const dx = p.x - gem.x;
-    const dy = p.y - gem.y;
-    const dist = Math.hypot(dx, dy) || 1;
-    if (dist < 132) {
-      gem.x += (dx / dist) * 420 * dt;
-      gem.y += (dy / dist) * 420 * dt;
-    }
-    gem.life -= dt;
-    if (dist < p.r + 12) {
-      gem.dead = true;
-      gainXp(gem.value);
-    }
-  }
-
-  for (const particle of state.particles) {
-    particle.x += particle.vx * dt;
-    particle.y += particle.vy * dt;
-    particle.life -= dt;
-  }
+  updateWeapons(dt);
+  updateEnemies(dt);
+  updateBolts(dt);
+  updateGems(dt);
+  updateParticles(dt);
 
   state.enemies = state.enemies.filter((enemy) => !enemy.dead);
   state.bolts = state.bolts.filter((bolt) => bolt.life > 0);
@@ -272,25 +342,97 @@ function update(dt) {
   }
 }
 
-function spawnEnemy() {
+function updateKeyboardInput() {
+  if (state.input.active) return;
+  let x = 0;
+  let y = 0;
+  if (keys.has("ArrowLeft") || keys.has("a")) x -= 1;
+  if (keys.has("ArrowRight") || keys.has("d")) x += 1;
+  if (keys.has("ArrowUp") || keys.has("w")) y -= 1;
+  if (keys.has("ArrowDown") || keys.has("s")) y += 1;
+  const len = Math.hypot(x, y) || 1;
+  state.input.x = x / len;
+  state.input.y = y / len;
+}
+
+function updateFacingAndWalk(p, ix, iy, mag, dt) {
+  if (mag > 0.08) {
+    if (Math.abs(ix) > Math.abs(iy)) p.direction = ix < 0 ? 1 : 2;
+    else p.direction = iy < 0 ? 3 : 0;
+    p.walkClock += dt;
+    if (p.walkClock > 0.12) {
+      p.walkClock = 0;
+      p.walkFrame = (p.walkFrame + 1) % 4;
+    }
+  } else {
+    p.walkFrame = 0;
+    p.walkClock = 0;
+  }
+}
+
+function spawnInterval() {
+  return clamp(0.5 - state.time / 850, 0.12, 0.5);
+}
+
+function spawnEnemyWavelet() {
+  const minute = Math.floor(state.time / 60);
+  const count = 1 + Math.floor(state.time / 55) + (Math.random() < Math.min(0.6, state.time / 240) ? 1 : 0);
+  for (let i = 0; i < count; i += 1) spawnEnemy(minute);
+}
+
+function pickEnemyType() {
+  const available = Object.entries(enemyTypes).filter(([, spec]) => state.time >= spec.unlockAt);
+  const total = available.reduce((sum, [, spec]) => sum + spec.weight, 0);
+  let roll = Math.random() * total;
+  for (const [key, spec] of available) {
+    roll -= spec.weight;
+    if (roll <= 0) return key;
+  }
+  return "imp";
+}
+
+function spawnEnemy(minute) {
   const p = state.player;
+  const typeKey = pickEnemyType();
+  const spec = enemyTypes[typeKey];
   const angle = Math.random() * Math.PI * 2;
-  const radius = 650 + Math.random() * 310;
-  const tier = Math.min(3, Math.floor(state.time / 75));
+  const radius = 650 + Math.random() * 360;
+  const scaling = 1 + state.time / 360;
   state.enemies.push({
+    type: typeKey,
     x: clamp(p.x + Math.cos(angle) * radius, 30, 2970),
     y: clamp(p.y + Math.sin(angle) * radius, 30, 2970),
-    r: 18 + tier * 2,
-    hp: 24 + tier * 18,
-    speed: 76 + tier * 12 + Math.random() * 18,
-    touchDamage: 13 + tier * 4,
-    hue: 350 - tier * 24,
+    r: spec.r,
+    hp: spec.hp * scaling,
+    maxHp: spec.hp * scaling,
+    speed: spec.speed * (1 + minute * 0.035),
+    baseSpeed: spec.speed,
+    touchDamage: spec.touchDamage,
+    xp: spec.xp,
+    drawSize: spec.drawSize,
+    direction: 0,
+    walkFrame: Math.floor(Math.random() * 4),
+    walkClock: Math.random() * 0.12,
+    slowTimer: 0,
     dead: false
   });
 }
 
-function shootNearest() {
+function updateWeapons(dt) {
   const p = state.player;
+  for (const [key, weapon] of Object.entries(p.weapons)) {
+    if (!weapon.enabled) continue;
+    weapon.cooldown -= dt;
+    if (weapon.cooldown <= 0) {
+      shootNearest(key);
+      weapon.cooldown = projectileTypes[key].cooldown * p.cooldownMult;
+    }
+  }
+}
+
+function shootNearest(typeKey) {
+  const p = state.player;
+  const spec = projectileTypes[typeKey];
   let target = null;
   let best = Infinity;
   for (const enemy of state.enemies) {
@@ -300,25 +442,109 @@ function shootNearest() {
       target = enemy;
     }
   }
-  if (!target || best > 720) return;
+  if (!target || best > 760) return;
   const dx = target.x - p.x;
   const dy = target.y - p.y;
   const len = Math.hypot(dx, dy) || 1;
+  const angle = Math.atan2(dy, dx);
   state.bolts.push({
+    type: typeKey,
     x: p.x,
     y: p.y,
-    vx: (dx / len) * 590,
-    vy: (dy / len) * 590,
-    r: 7,
-    damage: p.damage,
-    life: 1.1
+    vx: (dx / len) * spec.speed,
+    vy: (dy / len) * spec.speed,
+    angle,
+    r: spec.radius,
+    damage: spec.damage * p.damageMult,
+    life: spec.life,
+    pierceLeft: spec.pierce,
+    hitIds: new Set()
   });
+}
+
+function updateEnemies(dt) {
+  const p = state.player;
+  for (const enemy of state.enemies) {
+    const dx = p.x - enemy.x;
+    const dy = p.y - enemy.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    const slowMult = enemy.slowTimer > 0 ? 0.55 : 1;
+    enemy.x += (dx / dist) * enemy.speed * slowMult * dt;
+    enemy.y += (dy / dist) * enemy.speed * slowMult * dt;
+    enemy.slowTimer = Math.max(0, enemy.slowTimer - dt);
+    updateEnemyWalk(enemy, dx, dy, dt);
+    if (dist < p.r + enemy.r) {
+      p.hp -= enemy.touchDamage * dt;
+      enemy.x -= (dx / dist) * 52 * dt;
+      enemy.y -= (dy / dist) * 52 * dt;
+    }
+  }
+}
+
+function updateEnemyWalk(enemy, dxToPlayer, dyToPlayer, dt) {
+  if (Math.abs(dxToPlayer) > Math.abs(dyToPlayer)) enemy.direction = dxToPlayer < 0 ? 1 : 2;
+  else enemy.direction = dyToPlayer < 0 ? 3 : 0;
+  enemy.walkClock += dt;
+  if (enemy.walkClock > 0.14) {
+    enemy.walkClock = 0;
+    enemy.walkFrame = (enemy.walkFrame + 1) % 4;
+  }
+}
+
+function updateBolts(dt) {
+  for (const bolt of state.bolts) {
+    bolt.x += bolt.vx * dt;
+    bolt.y += bolt.vy * dt;
+    bolt.life -= dt;
+    for (const enemy of state.enemies) {
+      if (enemy.dead || bolt.hitIds.has(enemy)) continue;
+      if (Math.hypot(enemy.x - bolt.x, enemy.y - bolt.y) > enemy.r + bolt.r) continue;
+      const spec = projectileTypes[bolt.type];
+      enemy.hp -= bolt.damage;
+      enemy.slowTimer = Math.max(enemy.slowTimer, spec.slow);
+      bolt.hitIds.add(enemy);
+      spark(enemy.x, enemy.y, spec.color);
+      spawnImpact(enemy.x, enemy.y, bolt.type);
+      if (enemy.hp <= 0) killEnemy(enemy);
+      if (bolt.pierceLeft > 0) bolt.pierceLeft -= 1;
+      else {
+        bolt.life = 0;
+        break;
+      }
+    }
+  }
+}
+
+function updateGems(dt) {
+  const p = state.player;
+  for (const gem of state.gems) {
+    const dx = p.x - gem.x;
+    const dy = p.y - gem.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    if (dist < 132) {
+      gem.x += (dx / dist) * 420 * dt;
+      gem.y += (dy / dist) * 420 * dt;
+    }
+    gem.life -= dt;
+    if (dist < p.r + 12) {
+      gem.dead = true;
+      gainXp(gem.value);
+    }
+  }
+}
+
+function updateParticles(dt) {
+  for (const particle of state.particles) {
+    particle.x += particle.vx * dt;
+    particle.y += particle.vy * dt;
+    particle.life -= dt;
+  }
 }
 
 function killEnemy(enemy) {
   enemy.dead = true;
   state.kills += 1;
-  state.gems.push({ x: enemy.x, y: enemy.y, value: 1 + Math.floor(state.time / 90), life: 35 });
+  state.gems.push({ x: enemy.x, y: enemy.y, value: enemy.xp, life: 35 });
   spark(enemy.x, enemy.y, "#9cffd0");
 }
 
@@ -330,8 +556,53 @@ function gainXp(amount) {
     p.level += 1;
     p.nextXp = Math.floor(p.nextXp * 1.35 + 4);
     p.hp = Math.min(p.maxHp, p.hp + 16);
-    state.levelChoice = true;
-    levelUp.classList.remove("hidden");
+    showUpgradeOptions();
+  }
+}
+
+function showUpgradeOptions() {
+  const options = buildUpgradeOptions();
+  upgradeOptions.innerHTML = "";
+  for (const option of options) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.upgrade = option.key;
+    button.textContent = option.label;
+    upgradeOptions.appendChild(button);
+  }
+  state.levelChoice = true;
+  levelUp.classList.remove("hidden");
+}
+
+function buildUpgradeOptions() {
+  const p = state.player;
+  const lockedWeapons = Object.entries(p.weapons)
+    .filter(([, weapon]) => !weapon.enabled)
+    .map(([key]) => ({ key: `unlock:${key}`, label: `解鎖 ${projectileTypes[key].label}` }));
+  const basics = [
+    { key: "fireRate", label: "全武器攻擊速度 +14%" },
+    { key: "damage", label: "全武器傷害 +22%" },
+    { key: "speed", label: "移動速度 +10%" },
+    { key: "maxHp", label: "最大生命 +20" }
+  ];
+  const pool = [...lockedWeapons, ...basics].sort(() => Math.random() - 0.5);
+  return pool.slice(0, 3);
+}
+
+function applyUpgrade(key) {
+  const p = state.player;
+  if (key.startsWith("unlock:")) {
+    const weaponKey = key.split(":")[1];
+    p.weapons[weaponKey].enabled = true;
+    p.weapons[weaponKey].cooldown = 0.15;
+    return;
+  }
+  if (key === "fireRate") p.cooldownMult *= 0.86;
+  if (key === "damage") p.damageMult *= 1.22;
+  if (key === "speed") p.speed *= 1.1;
+  if (key === "maxHp") {
+    p.maxHp += 20;
+    p.hp = Math.min(p.maxHp, p.hp + 24);
   }
 }
 
@@ -345,9 +616,23 @@ function spark(x, y, color) {
       vx: Math.cos(angle) * speed,
       vy: Math.sin(angle) * speed,
       color,
-      life: 0.25 + Math.random() * 0.3
+      life: 0.25 + Math.random() * 0.3,
+      size: 3
     });
   }
+}
+
+function spawnImpact(x, y, typeKey) {
+  state.particles.push({
+    x,
+    y,
+    vx: 0,
+    vy: 0,
+    color: projectileTypes[typeKey].color,
+    life: 0.18,
+    size: 18,
+    impactType: typeKey
+  });
 }
 
 function draw() {
@@ -405,50 +690,44 @@ function screenY(y) {
 }
 
 function drawPlayer(p) {
-  const img = assets.player;
   const x = screenX(p.x);
   const y = screenY(p.y);
-  ctx.fillStyle = "rgba(0,0,0,0.38)";
-  ctx.beginPath();
-  ctx.ellipse(x, y + 20, 23, 10, 0, 0, Math.PI * 2);
-  ctx.fill();
-  if (img.complete) {
-    ctx.drawImage(img, x - 31, y - 46, 62, 62);
-  } else {
-    ctx.fillStyle = "#d8c27a";
-    ctx.fillRect(x - 16, y - 24, 32, 42);
-  }
+  drawShadow(x, y + 20, 23, 10);
+  drawSheetFrame(assets.playerWalk, 4, 4, p.walkFrame, p.direction, x, y - 8, 58, 58);
 }
 
 function drawEnemy(enemy) {
   const x = screenX(enemy.x);
   const y = screenY(enemy.y);
-  ctx.fillStyle = "rgba(0,0,0,0.34)";
-  ctx.beginPath();
-  ctx.ellipse(x, y + enemy.r * 0.75, enemy.r, enemy.r * 0.45, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = `hsl(${enemy.hue}, 62%, 38%)`;
-  ctx.strokeStyle = "#16070a";
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.arc(x, y, enemy.r, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = "#ffd7cf";
-  ctx.fillRect(x - 8, y - 4, 5, 5);
-  ctx.fillRect(x + 3, y - 4, 5, 5);
+  drawShadow(x, y + enemy.r * 0.72, enemy.r, enemy.r * 0.45);
+  drawSheetFrame(
+    assets.enemies[enemy.type],
+    4,
+    4,
+    enemy.walkFrame,
+    enemy.direction,
+    x,
+    y - 5,
+    enemy.drawSize,
+    enemy.drawSize
+  );
+  if (enemy.hp < enemy.maxHp) {
+    ctx.fillStyle = "rgba(0,0,0,0.55)";
+    ctx.fillRect(x - 18, y - enemy.drawSize * 0.52, 36, 4);
+    ctx.fillStyle = "#db4638";
+    ctx.fillRect(x - 18, y - enemy.drawSize * 0.52, 36 * clamp(enemy.hp / enemy.maxHp, 0, 1), 4);
+  }
 }
 
 function drawBolt(bolt) {
+  const spec = projectileTypes[bolt.type];
   const x = screenX(bolt.x);
   const y = screenY(bolt.y);
-  ctx.fillStyle = "#ffd27a";
-  ctx.shadowColor = "#ff9b32";
-  ctx.shadowBlur = 14;
-  ctx.beginPath();
-  ctx.arc(x, y, bolt.r, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.shadowBlur = 0;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(bolt.angle);
+  drawSheetFrameAtOrigin(assets.projectiles, 4, 2, spec.spriteCol, 0, 0, 0, 34, 34);
+  ctx.restore();
 }
 
 function drawGem(gem) {
@@ -468,10 +747,46 @@ function drawGem(gem) {
 }
 
 function drawParticle(particle) {
-  ctx.globalAlpha = clamp(particle.life * 3, 0, 1);
-  ctx.fillStyle = particle.color;
-  ctx.fillRect(screenX(particle.x), screenY(particle.y), 3, 3);
+  ctx.globalAlpha = clamp(particle.life * 4, 0, 1);
+  if (particle.impactType) {
+    const spec = projectileTypes[particle.impactType];
+    drawSheetFrame(assets.projectiles, 4, 2, spec.spriteCol, 1, screenX(particle.x), screenY(particle.y), 38, 38);
+  } else {
+    ctx.fillStyle = particle.color;
+    ctx.fillRect(screenX(particle.x), screenY(particle.y), particle.size, particle.size);
+  }
   ctx.globalAlpha = 1;
+}
+
+function drawShadow(x, y, rx, ry) {
+  ctx.fillStyle = "rgba(0,0,0,0.36)";
+  ctx.beginPath();
+  ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawSheetFrame(img, cols, rows, col, row, cx, cy, dw, dh) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  drawSheetFrameAtOrigin(img, cols, rows, col, row, 0, 0, dw, dh);
+  ctx.restore();
+}
+
+function drawSheetFrameAtOrigin(img, cols, rows, col, row, cx, cy, dw, dh) {
+  if (!img.complete || img.naturalWidth === 0) return;
+  const fw = img.naturalWidth / cols;
+  const fh = img.naturalHeight / rows;
+  ctx.drawImage(
+    img,
+    col * fw,
+    row * fh,
+    fw,
+    fh,
+    cx - dw / 2,
+    cy - dh / 2,
+    dw,
+    dh
+  );
 }
 
 function drawHud() {
