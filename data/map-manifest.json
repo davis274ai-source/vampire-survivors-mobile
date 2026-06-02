@@ -49,10 +49,10 @@
     { "id": "armored", "role": "slow_tank", "unlockAtSeconds": 85, "baseSpeed": 58, "baseHp": 105 }
   ],
   "projectileTypes": [
-    { "id": "fire", "label": "fireball", "behavior": "default" },
-    { "id": "holy", "label": "holy bolt", "behavior": "pierce" },
-    { "id": "ice", "label": "ice shard", "behavior": "slow" },
-    { "id": "shadow", "label": "shadow sickle", "behavior": "multi_pierce" }
+    { "id": "fire", "label": "fireball", "behavior": "explode", "note": "impact creates area damage" },
+    { "id": "holy", "label": "holy bolt", "behavior": "pierce_line", "note": "fast straight projectile with high pierce" },
+    { "id": "ice", "label": "ice shard", "behavior": "frost_burst", "note": "impact creates area slow and chip damage" },
+    { "id": "shadow", "label": "shadow sickle", "behavior": "boomerang", "note": "flies out, turns back to the player, pierces many enemies" }
   ],
   "waveRules": {
     "spawnIntervalStartsAtSeconds": 0.5,

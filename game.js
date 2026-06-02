@@ -65,51 +65,69 @@ const enemyTypes = {
 const projectileTypes = {
   fire: {
     label: "火球",
+    description: "命中爆炸",
     spriteCol: 0,
-    speed: 620,
-    damage: 20,
-    cooldown: 0.74,
+    behavior: "explode",
+    speed: 600,
+    damage: 18,
+    cooldown: 0.82,
     radius: 11,
     life: 1.15,
+    drawSize: 36,
     color: "#ff8a2b",
     pierce: 0,
-    slow: 0
+    slow: 0,
+    explosionRadius: 118,
+    explosionDamage: 12
   },
   holy: {
     label: "聖光箭",
+    description: "高速直線穿透",
     spriteCol: 1,
-    speed: 760,
-    damage: 16,
-    cooldown: 0.92,
-    radius: 10,
-    life: 1.0,
+    behavior: "pierce_line",
+    speed: 980,
+    damage: 13,
+    cooldown: 1.02,
+    radius: 9,
+    life: 0.86,
+    drawSize: 44,
     color: "#ffe38a",
-    pierce: 1,
+    pierce: 12,
     slow: 0
   },
   ice: {
     label: "冰晶",
+    description: "範圍緩速",
     spriteCol: 2,
-    speed: 560,
-    damage: 14,
-    cooldown: 1.05,
+    behavior: "frost_burst",
+    speed: 520,
+    damage: 12,
+    cooldown: 1.12,
     radius: 11,
     life: 1.2,
+    drawSize: 36,
     color: "#8fe6ff",
     pierce: 0,
-    slow: 0.42
+    slow: 1.45,
+    frostRadius: 140,
+    frostDamage: 6
   },
   shadow: {
     label: "暗影鐮刃",
+    description: "迴旋返回",
     spriteCol: 3,
-    speed: 500,
-    damage: 24,
-    cooldown: 1.35,
+    behavior: "boomerang",
+    speed: 470,
+    damage: 20,
+    cooldown: 1.55,
     radius: 14,
-    life: 1.35,
+    life: 2.15,
+    drawSize: 42,
     color: "#b86cff",
-    pierce: 2,
-    slow: 0
+    pierce: 99,
+    slow: 0,
+    returnAfter: 0.78,
+    turnRate: 9
   }
 };
 
@@ -451,12 +469,16 @@ function shootNearest(typeKey) {
     type: typeKey,
     x: p.x,
     y: p.y,
+    startX: p.x,
+    startY: p.y,
     vx: (dx / len) * spec.speed,
     vy: (dy / len) * spec.speed,
     angle,
     r: spec.radius,
     damage: spec.damage * p.damageMult,
     life: spec.life,
+    maxLife: spec.life,
+    returning: false,
     pierceLeft: spec.pierce,
     hitIds: new Set()
   });
@@ -493,6 +515,7 @@ function updateEnemyWalk(enemy, dxToPlayer, dyToPlayer, dt) {
 
 function updateBolts(dt) {
   for (const bolt of state.bolts) {
+    steerBolt(bolt, dt);
     bolt.x += bolt.vx * dt;
     bolt.y += bolt.vy * dt;
     bolt.life -= dt;
@@ -500,18 +523,85 @@ function updateBolts(dt) {
       if (enemy.dead || bolt.hitIds.has(enemy)) continue;
       if (Math.hypot(enemy.x - bolt.x, enemy.y - bolt.y) > enemy.r + bolt.r) continue;
       const spec = projectileTypes[bolt.type];
-      enemy.hp -= bolt.damage;
-      enemy.slowTimer = Math.max(enemy.slowTimer, spec.slow);
+      applyWeaponHit(enemy, bolt);
       bolt.hitIds.add(enemy);
       spark(enemy.x, enemy.y, spec.color);
       spawnImpact(enemy.x, enemy.y, bolt.type);
-      if (enemy.hp <= 0) killEnemy(enemy);
+      applySpecialEffect(bolt, enemy);
       if (bolt.pierceLeft > 0) bolt.pierceLeft -= 1;
       else {
         bolt.life = 0;
         break;
       }
     }
+  }
+}
+
+function steerBolt(bolt, dt) {
+  const spec = projectileTypes[bolt.type];
+  if (spec.behavior !== "boomerang") return;
+  const age = bolt.maxLife - bolt.life;
+  if (age >= spec.returnAfter) bolt.returning = true;
+  if (!bolt.returning) {
+    bolt.angle += 3.8 * dt;
+    return;
+  }
+  const dx = state.player.x - bolt.x;
+  const dy = state.player.y - bolt.y;
+  const dist = Math.hypot(dx, dy) || 1;
+  const desiredVx = (dx / dist) * spec.speed;
+  const desiredVy = (dy / dist) * spec.speed;
+  const mix = clamp(spec.turnRate * dt, 0, 1);
+  bolt.vx += (desiredVx - bolt.vx) * mix;
+  bolt.vy += (desiredVy - bolt.vy) * mix;
+  bolt.angle = Math.atan2(bolt.vy, bolt.vx);
+  if (dist < 34 && age > spec.returnAfter + 0.2) bolt.life = 0;
+}
+
+function applyWeaponHit(enemy, bolt) {
+  const spec = projectileTypes[bolt.type];
+  enemy.hp -= bolt.damage;
+  enemy.slowTimer = Math.max(enemy.slowTimer, spec.slow);
+  if (enemy.hp <= 0) killEnemy(enemy);
+}
+
+function applySpecialEffect(bolt, hitEnemy) {
+  const spec = projectileTypes[bolt.type];
+  if (spec.behavior === "explode") {
+    damageEnemiesInRadius(hitEnemy.x, hitEnemy.y, spec.explosionRadius, spec.explosionDamage * state.player.damageMult, 0, spec.color, hitEnemy);
+    ringBurst(hitEnemy.x, hitEnemy.y, spec.explosionRadius, spec.color, 18);
+  }
+  if (spec.behavior === "frost_burst") {
+    damageEnemiesInRadius(hitEnemy.x, hitEnemy.y, spec.frostRadius, spec.frostDamage * state.player.damageMult, spec.slow, spec.color, hitEnemy);
+    ringBurst(hitEnemy.x, hitEnemy.y, spec.frostRadius, spec.color, 14);
+  }
+}
+
+function damageEnemiesInRadius(x, y, radius, damage, slow, color, excludeEnemy) {
+  for (const enemy of state.enemies) {
+    if (enemy.dead || enemy === excludeEnemy) continue;
+    const dist = Math.hypot(enemy.x - x, enemy.y - y);
+    if (dist > radius + enemy.r) continue;
+    enemy.hp -= damage;
+    enemy.slowTimer = Math.max(enemy.slowTimer, slow);
+    spark(enemy.x, enemy.y, color);
+    if (enemy.hp <= 0) killEnemy(enemy);
+  }
+}
+
+function ringBurst(x, y, radius, color, count) {
+  for (let i = 0; i < count; i += 1) {
+    const angle = (Math.PI * 2 * i) / count;
+    const speed = radius * 1.4;
+    state.particles.push({
+      x,
+      y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      color,
+      life: 0.28,
+      size: 4
+    });
   }
 }
 
@@ -578,7 +668,7 @@ function buildUpgradeOptions() {
   const p = state.player;
   const lockedWeapons = Object.entries(p.weapons)
     .filter(([, weapon]) => !weapon.enabled)
-    .map(([key]) => ({ key: `unlock:${key}`, label: `解鎖 ${projectileTypes[key].label}` }));
+    .map(([key]) => ({ key: `unlock:${key}`, label: `解鎖 ${projectileTypes[key].label}：${projectileTypes[key].description}` }));
   const basics = [
     { key: "fireRate", label: "全武器攻擊速度 +14%" },
     { key: "damage", label: "全武器傷害 +22%" },
@@ -726,7 +816,8 @@ function drawBolt(bolt) {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(bolt.angle);
-  drawSheetFrameAtOrigin(assets.projectiles, 4, 2, spec.spriteCol, 0, 0, 0, 34, 34);
+  if (spec.behavior === "boomerang") ctx.rotate((bolt.maxLife - bolt.life) * 9);
+  drawSheetFrameAtOrigin(assets.projectiles, 4, 2, spec.spriteCol, 0, 0, 0, spec.drawSize, spec.drawSize);
   ctx.restore();
 }
 
